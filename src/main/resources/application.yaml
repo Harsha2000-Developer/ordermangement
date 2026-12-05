@@ -1,23 +1,35 @@
 spring:
   application:
-    name: ordermanagement
-  h2:
-    console:
-      enabled: true
-      settings:
-        trace: true
+    name: ordermangement
+  docker:
+    compose:
+      enabled: false
+  datasource:
+    url: "${DATABASE_URL:jdbc:h2:file:./data/ordermangement}"
+    username: "${DATABASE_USERNAME:sa}"
+    password: "${DATABASE_PASSWORD:}"
+  jackson:
+    mapper:
+      allow-coercion-of-scalars: false
+    deserialization:
+      accept-float-as-int: false
+      fail-on-trailing-tokens: true
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true
+    factory:
+      constraints:
+        read:
+          max-document-length: 65536
   jpa:
-    generate-ddl: true
-    show-sql: true
+    open-in-view: false
     hibernate:
       ddl-auto: update
-  datasource:
-   url:
-    ${DATABASE_URL}
-   username: 
-    ${DATABASE_USERNAME}
-   password:
-    ${DATABASE_PASSWORD}
-  
 server:
-    port: 8080
+  address: "${SERVER_ADDRESS:127.0.0.1}"
+  port: "${PORT:9006}"
+services:
+  cart: "${CART_SERVICE_URL:http://127.0.0.1:9004}"
+  products: "${PRODUCTS_SERVICE_URL:http://127.0.0.1:9002}"
+  inventory: "${INVENTORY_SERVICE_URL:http://127.0.0.1:9003}"
+  payments: "${PAYMENTS_SERVICE_URL:http://127.0.0.1:9005}"
