@@ -1,0 +1,7 @@
+springProfile: staging
+replicaCount: 2
+ingress:
+  host: api.staging.example.com
+autoscaling:
+  minReplicas: 2
+  maxReplicas: 4

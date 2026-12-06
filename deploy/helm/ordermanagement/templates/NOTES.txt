@@ -1,0 +1,7 @@
+{{ include "svc.name" . }} {{ .Values.image.tag }} deployed with Spring profile "{{ .Values.springProfile }}".
+
+Check the rollout:
+  kubectl rollout status deployment/{{ include "svc.name" . }} -n {{ .Release.Namespace }}
+{{- if .Values.ingress.enabled }}
+Public routes: https://{{ .Values.ingress.host }}{{ index .Values.ingress.paths 0 }}
+{{- end }}

@@ -1,0 +1,26 @@
+# Build, test, scan and deploy this service. The pipeline itself lives in ecommerce-platform so
+# every service runs the same checks; see that repo's docs/ci-cd.md.
+name: CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write        # GitHub OIDC to assume the AWS deploy role; no stored AWS keys
+  pull-requests: write   # Terraform plan comment
+  security-events: write # CodeQL and Trivy results
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pipeline:
+    uses: Harsha2000-Developer/ecommerce-platform/.github/workflows/service-pipeline.yml@main
+    with:
+      service: ordermanagement
+    secrets: inherit

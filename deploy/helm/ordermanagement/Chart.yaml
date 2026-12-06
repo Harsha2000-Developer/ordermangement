@@ -1,0 +1,7 @@
+apiVersion: v2
+name: ordermanagement
+description: Order and checkout service for the ecommerce platform
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+kubeVersion: ">=1.29.0-0"
