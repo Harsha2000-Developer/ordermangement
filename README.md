@@ -17,28 +17,119 @@ The overview of all services, the local stack and the AWS platform is in
 | Security | OAuth2 resource server, JWT bearer tokens |
 | Ports | 9006 API, 9106 management locally; 8080 and 8081 in containers |
 
-## Design
+## In plain words
+
+This service **places orders and runs checkout**. Checkout needs three services to agree (stock,
+payment, order), so it runs as a series of steps over Kafka, each one answered by an event:
+
+```
+ 1. Customer places an order        ─▶ order saved as PENDING, ask inventory to hold stock
+ 2. Inventory: StockReserved        ─▶ ask payments to charge the customer
+ 3. Payments:  PaymentAuthorized    ─▶ ask inventory to mark the stock as sold
+ 4. Inventory: ReservationCommitted ─▶ order CONFIRMED, the cart empties itself
+
+ If stock runs out      ─▶ order OUT_OF_STOCK
+ If payment is declined ─▶ stock is given back, order PAYMENT_DECLINED
+ If nothing answers for 2 minutes ─▶ stock given back, payment cancelled, order FAILED
+```
+
+`CheckoutProcess` moves an order from one step to the next. `CheckoutTimeoutJob` checks every
+15 seconds for orders that have waited too long. (In technical writing this pattern is called a
+"saga".)
+
+- The customer's request returns at once (`202 Accepted`) and the app checks the order until it
+  is final.
+- Prices come from this service's own copies of the cart (`CartCopy`, from `carts.v1`) and
+  products (`ProductCopy`, from `products.v1`), so checkout never calls another service.
+
+**A typical request, step by step** (`PUT /api/v1/orders/{orderId}`):
+
+1. `OrderController` receives the `PlaceOrderRequest` (which cart revision to buy).
+2. `CheckoutService.placeOrder` prices the cart from the local copies, saves the `Order` as
+   `PENDING` through `OrderRepository`, and asks `EventPublisher` to send `ReserveStock`.
+3. The controller returns the order as an `OrderResponse` with status 202.
+4. Replies from inventory and payments arrive in `OrderEventListeners`, which hands them to
+   `CheckoutProcess`.
+
+## How the code is organised
+
+The code is split into layers. Each layer has one job, and a request always passes through them
+in the same order:
+
+```
+ HTTP request ──▶ controller ──▶ service ──▶ repository ──▶ database
+                     │             │
+                    dto          model          event/outgoing ──▶ Kafka (tells other services)
+                                   ▲
+ Kafka ─────────▶ event/incoming ──┘           (hears from other services)
+```
+
+| Folder (package) | What it holds | In this service |
+| --- | --- | --- |
+| `controller` | HTTP endpoints. Reads the request, calls a service, returns the response. | `ApiPaths`, `OrderController` |
+| `dto` | Request and response objects (the JSON shapes of the API). | `OrderResponse`, `PageResponse`, `PlaceOrderRequest` |
+| `service` | Business rules. Decides what is allowed and what happens. | `CartAndProductCopyService`, `CheckoutProcess`, `CheckoutService`, `CheckoutTimeoutJob` |
+| `model` | Database tables as Java classes (JPA entities) and simple value types. | `CartCopy`, `CheckoutStep`, `Order`, `OrderLine`, `OrderStatus`, `OutboxMessage`, `ProcessedEvent`, `ProductCopy` |
+| `repository` | Database access. Spring Data writes the SQL for us. | `CartCopyRepository`, `OrderRepository`, `OutboxRepository`, `ProcessedEventRepository`, `ProductCopyRepository` |
+| `event/incoming` | Kafka listeners that react to other services' events. | `BadEventException`, `DuplicateEventFilter`, `IncomingEvent`, `IncomingEventPayloads`, `IncomingEventReader`, `OrderEventListeners` |
+| `event/outgoing` | Events this service sends to Kafka, and the outbox that sends them. | `CheckoutCommands`, `EventPublisher`, `OrderEvents`, `OutboxToKafkaSender` |
+| `event` | Things shared by incoming and outgoing events (topic names, message wrapper). | `EventEnvelope`, `KafkaTopics` |
+| `exception` | Error types and the handler that turns them into JSON error responses. | `ApiExceptionHandler`, `BusinessException`, `ConflictException`, `NotFoundException` |
+| `security` | Login check (JWT tokens from Keycloak) and roles. | `CurrentUser`, `KeycloakRoleConverter`, `SecurityConfig`, `SecurityErrorHandler` |
+| `config` | Settings and Spring setup. | `AppProperties`, `ClockConfig`, `KafkaConsumerConfig`, `KafkaTopicConfig`, `OpenApiConfig` |
+
+Shared rules for all layers, checked by `ArchitectureTest` on every build:
+
+- A controller never touches the database or Kafka directly. It always goes through a service.
+- Only services and event classes use repositories.
+- Models, services and repositories know nothing about HTTP.
+
+**Tools used in the code**
+
+- **DTOs** (Data Transfer Objects) in `dto` are the exact shape of JSON going in and out of the
+  API. They are kept separate from the database models in `model`, so the database can change
+  without breaking API clients, and clients can never set fields they should not (like `id`).
+- **Lombok** writes repetitive Java for us at compile time: `@Getter` creates getter methods,
+  `@RequiredArgsConstructor` creates the constructor that Spring uses to inject dependencies,
+  `@NoArgsConstructor` creates the empty constructor JPA needs, and `@Slf4j` creates the `log`
+  object. Your IDE needs the Lombok plugin (IntelliJ has it built in; for VS Code install
+  "Language Support for Java" which includes it).
+- **JPA / Hibernate (ORM)** maps each class in `model` marked `@Entity` to a database table, and
+  each interface in `repository` gets its queries generated by Spring Data from the method name,
+  for example `findByActiveTrue`. Table changes are written as SQL files in
+  `src/main/resources/db/migration` and applied by Flyway at startup.
+- **SLF4J logging**: every service class logs what it does with `log.info(...)` (normal business
+  events such as "Created product ..."), `log.warn(...)` (something unusual but handled) and
+  `log.debug(...)` (detail for troubleshooting). With the `local` profile the `com.ecommerce`
+  packages log at DEBUG level.
+
+## Words you will see
+
+| Word | Meaning |
+| --- | --- |
+| Event | A short message saying "this happened", such as `ProductUpdated`. Sent through Kafka so other services can react. |
+| Command | A message asking another service to do something, such as `ReserveStock`. The answer comes back as an event. |
+| Kafka topic | A named channel for messages, such as `products.v1`. Services publish to it and listen to it. |
+| Outbox | A table (`outbox_messages`) where an event is saved in the same database transaction as the change it describes. `OutboxToKafkaSender` then sends it to Kafka every half second. This way an event is never lost and never sent for a change that was rolled back. |
+| Duplicate filter | Kafka can deliver the same message twice. `DuplicateEventFilter` remembers handled event IDs in `processed_events` and skips repeats. |
+| Copy (`ProductCopy`, `UserCopy`, `CartCopy`) | This service's own small copy of another service's data, kept up to date from that service's events, so it never has to call the other service. |
+| Dead-letter topic (`.dlt`) | Where a message goes when it can never be processed (for example broken JSON), so it does not block the messages behind it. |
+| Revision / version | A counter that goes up on every change. Used to ignore old messages that arrive late, and to stop two people overwriting each other's changes. |
+
+## Design details (for developers)
 
 ```
  carts.v1 ─────┐
- products.v1 ──┴─▶ messaging ──▶ CatalogService ──▶ known_carts, known_products
+ products.v1 ──┴─▶ event/incoming ──▶ CartAndProductCopyService ──▶ known_carts, known_products
                                                           │ (priced from these copies)
- HTTPS + JWT ──▶ api ──▶ CheckoutService ──▶ orders (PENDING) + ReserveStock ──▶ outbox
+ HTTPS + JWT ──▶ controller ──▶ CheckoutService ──▶ orders (PENDING) + ReserveStock ──▶ outbox
                                                                                    │
  inventory.v1 ─┐                                                                   ▼
- payments.v1 ──┴─▶ messaging ──▶ OrderSaga ──▶ next command / outcome ──▶ outbox ──▶ Kafka
+ payments.v1 ──┴─▶ event/incoming ──▶ CheckoutProcess ──▶ next command / outcome ──▶ outbox ──▶ Kafka
                                      ▲
-                    CheckoutTimeouts ┘ (every 15 s: cancel orders past their deadline)
+                    CheckoutTimeoutJob ┘ (every 15 s: cancel orders past their deadline)
 ```
 
-| Package | Responsibility |
-| --- | --- |
-| `api` | REST controller, request and response records, paging |
-| `domain` | `Order` and its saga step, local copies of carts and products, `CheckoutService`, `OrderSaga`, `CheckoutTimeouts` |
-| `persistence` | Spring Data repositories, row lock for saga updates, overdue-order query |
-| `messaging` | Kafka listeners, envelope parsing and validation, idempotent inbox |
-| `events` | Commands, `OrderConfirmed` / `OrderFailed`, topic names, outbox writer and relay |
-| `security`, `error`, `config` | Same as the other services |
 
 ### Checkout saga
 
@@ -181,9 +272,9 @@ Checkout settings: `app.checkout.timeout` (2m), `app.checkout.sweep-interval` (1
 mvn verify
 ```
 
-43 tests: entity rules, `CheckoutService` and `OrderSaga` unit tests (every branch, including
+43 tests: entity rules, `CheckoutService` and `CheckoutProcess` unit tests (every branch, including
 timeouts and late replies), MVC slice tests for the API and security, listener routing,
-ArchUnit layer rules, and `CheckoutSagaIntegrationTest`, which runs the confirmed, declined and
+ArchUnit layer rules, and `CheckoutIntegrationTest`, which runs the confirmed, declined and
 timeout paths against real Postgres and Kafka (Testcontainers) with the test playing inventory
 and payments. Without Docker the integration tests are skipped. CI enforces 80% line coverage
 (currently 91%); the report is in `target/site/jacoco/index.html`.

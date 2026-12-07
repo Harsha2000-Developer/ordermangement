@@ -1,7 +1,7 @@
 package com.ecommerce.ordermanagement.config;
 
-import com.ecommerce.ordermanagement.events.Topics;
-import com.ecommerce.ordermanagement.messaging.NonRetryableEventException;
+import com.ecommerce.ordermanagement.event.KafkaTopics;
+import com.ecommerce.ordermanagement.event.incoming.BadEventException;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -35,13 +35,13 @@ public class KafkaConsumerConfig {
     DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<String, String> template, AppProperties properties,
             @Value("${spring.application.name}") String service) {
         var recoverer = new DeadLetterPublishingRecoverer(template,
-                (record, exception) -> new TopicPartition(Topics.deadLetter(record.topic(), service), -1));
+                (record, exception) -> new TopicPartition(KafkaTopics.deadLetter(record.topic(), service), -1));
         var backOff = new ExponentialBackOffWithMaxRetries(properties.consumer().maxRetries());
         backOff.setInitialInterval(properties.consumer().initialBackoff().toMillis());
         backOff.setMultiplier(2.0);
         backOff.setMaxInterval(properties.consumer().maxBackoff().toMillis());
         var handler = new DefaultErrorHandler(recoverer, backOff);
-        handler.addNotRetryableExceptions(NonRetryableEventException.class);
+        handler.addNotRetryableExceptions(BadEventException.class);
         return handler;
     }
 }

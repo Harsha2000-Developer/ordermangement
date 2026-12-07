@@ -29,7 +29,7 @@ public class SecurityConfig {
      * @throws Exception if the chain cannot be built
      */
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http, ProblemSecurityHandler problems) throws Exception {
+    SecurityFilterChain apiSecurity(HttpSecurity http, SecurityErrorHandler problems) throws Exception {
         return http
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
@@ -56,7 +56,7 @@ public class SecurityConfig {
     @Bean
     JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(new RealmRoleConverter());
+        converter.setJwtGrantedAuthoritiesConverter(new KeycloakRoleConverter());
         return converter;
     }
 }

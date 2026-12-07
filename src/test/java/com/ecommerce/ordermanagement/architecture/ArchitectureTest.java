@@ -8,32 +8,38 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
-/** Keeps the package structure honest as the code grows. */
+/**
+ * Checks that the code keeps its layers:
+ *
+ * <pre>
+ * controller  (HTTP endpoints)         uses  dto + service
+ * service     (business rules)         uses  model + repository + event.outgoing
+ * repository  (database access, JPA)   uses  model
+ * event       (Kafka in and out)       incoming calls service, outgoing is called by service
+ * </pre>
+ */
 @AnalyzeClasses(packages = "com.ecommerce.ordermanagement", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
 
     @ArchTest
     static final ArchRule layers = layeredArchitecture().consideringOnlyDependenciesInLayers()
-            .layer("api").definedBy("..api..")
-            .layer("config").definedBy("..config..")
-            .layer("domain").definedBy("..domain..")
-            .layer("persistence").definedBy("..persistence..")
-            .layer("events").definedBy("..events..")
-            .layer("messaging").definedBy("..messaging..")
-            .whereLayer("api").mayNotBeAccessedByAnyLayer()
-            .whereLayer("messaging").mayOnlyBeAccessedByLayers("config")
-            .whereLayer("domain").mayOnlyBeAccessedByLayers("api", "persistence", "events", "messaging")
-            .whereLayer("persistence").mayOnlyBeAccessedByLayers("domain", "events");
+            .layer("controller").definedBy("..controller..")
+            .layer("dto").definedBy("..dto..")
+            .layer("service").definedBy("..service..")
+            .layer("repository").definedBy("..repository..")
+            .layer("model").definedBy("..model..")
+            .layer("event").definedBy("..event..")
+            .whereLayer("controller").mayNotBeAccessedByAnyLayer()
+            .whereLayer("dto").mayOnlyBeAccessedByLayers("controller", "service")
+            .whereLayer("service").mayOnlyBeAccessedByLayers("controller", "event")
+            .whereLayer("repository").mayOnlyBeAccessedByLayers("service", "event");
 
     @ArchTest
-    static final ArchRule apiDoesNotUseRepositories = noClasses().that().resideInAPackage("..api..")
-            .should().dependOnClassesThat().resideInAnyPackage("..persistence..", "..events..");
+    static final ArchRule controllersDoNotTouchTheDatabase = noClasses().that().resideInAPackage("..controller..")
+            .should().dependOnClassesThat().resideInAnyPackage("..repository..", "..event..");
 
     @ArchTest
-    static final ArchRule domainIsFreeOfKafkaTypes = noClasses().that().resideInAPackage("..domain..")
-            .should().dependOnClassesThat().resideInAnyPackage("org.apache.kafka..", "org.springframework.kafka..");
-
-    @ArchTest
-    static final ArchRule domainIsFreeOfWebTypes = noClasses().that().resideInAPackage("..domain..")
+    static final ArchRule modelsAndServicesAreFreeOfWebTypes = noClasses()
+            .that().resideInAnyPackage("..model..", "..service..", "..repository..")
             .should().dependOnClassesThat().resideInAnyPackage("org.springframework.web..", "jakarta.servlet..");
 }

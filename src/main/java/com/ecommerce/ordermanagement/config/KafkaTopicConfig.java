@@ -1,6 +1,6 @@
 package com.ecommerce.ordermanagement.config;
 
-import com.ecommerce.ordermanagement.events.Topics;
+import com.ecommerce.ordermanagement.event.KafkaTopics;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -33,12 +33,12 @@ public class KafkaTopicConfig {
         int partitions = properties.kafka().partitions();
         short replicas = properties.kafka().replicationFactor();
         List<NewTopic> topics = new ArrayList<>();
-        for (String published : List.of(Topics.ORDERS, Topics.INVENTORY_COMMANDS, Topics.PAYMENT_COMMANDS)) {
+        for (String published : List.of(KafkaTopics.ORDERS, KafkaTopics.INVENTORY_COMMANDS, KafkaTopics.PAYMENT_COMMANDS)) {
             topics.add(topic(published, partitions, replicas));
         }
-        for (String consumed : List.of(Topics.CARTS, Topics.PRODUCTS, Topics.INVENTORY, Topics.PAYMENTS)) {
+        for (String consumed : List.of(KafkaTopics.CARTS, KafkaTopics.PRODUCTS, KafkaTopics.INVENTORY, KafkaTopics.PAYMENTS)) {
             topics.add(topic(consumed, partitions, replicas));
-            topics.add(topic(Topics.deadLetter(consumed, service), 1, replicas));
+            topics.add(topic(KafkaTopics.deadLetter(consumed, service), 1, replicas));
         }
         return new KafkaAdmin.NewTopics(topics.toArray(NewTopic[]::new));
     }
