@@ -1,0 +1,28 @@
+# AWS prod environment (EKS). Connection details and secrets come from the Kubernetes
+# ConfigMap and the Secret synced from AWS Secrets Manager by External Secrets.
+spring:
+  kafka:
+    # Amazon MSK with IAM authentication; the pod's IAM role (EKS Pod Identity) grants topic access.
+    security:
+      protocol: SASL_SSL
+    properties:
+      sasl.mechanism: AWS_MSK_IAM
+      sasl.jaas.config: software.amazon.msk.auth.iam.IAMLoginModule required;
+      sasl.client.callback.handler.class: software.amazon.msk.auth.iam.IAMClientCallbackHandler
+
+management:
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:0.1}
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+# JSON logs in Elastic Common Schema, with trace and span IDs, for the log pipeline.
+logging:
+  structured:
+    format:
+      console: ecs

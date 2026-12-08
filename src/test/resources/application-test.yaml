@@ -1,0 +1,16 @@
+# Integration tests: Postgres and Kafka come from Testcontainers via @ServiceConnection.
+app:
+  kafka:
+    create-topics: true
+    partitions: 1
+    replication-factor: 1
+  outbox:
+    poll-interval: 100ms
+  consumer:
+    max-retries: 1
+    initial-backoff: 100ms
+    max-backoff: 200ms
+  checkout:
+    timeout: 2m
+    sweep-interval: 1h
+    sweep-batch-size: 100

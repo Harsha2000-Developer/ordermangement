@@ -25,3 +25,9 @@ target/
 /.mvn/wrapper/*
 !/.mvn/wrapper/maven-wrapper.properties
 /data/
+
+### Environment and local data ###
+.env
+.env.*
+!.env.example
+/data/

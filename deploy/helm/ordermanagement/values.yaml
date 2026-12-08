@@ -1,0 +1,78 @@
+# Defaults for every environment. values-<env>.yaml overrides per environment, and CI sets
+# image.tag to the commit SHA at deploy time.
+
+image:
+  repository: 000000000000.dkr.ecr.us-east-1.amazonaws.com/ecommerce/ordermanagement
+  tag: ""            # required; set by the pipeline
+  pullPolicy: IfNotPresent
+
+replicaCount: 2
+
+# Spring profile, matching application-<profile>.yaml in the service.
+springProfile: dev
+
+# Public routes under /api/v1/... go through the shared ingress. Internal-only services set false.
+ingress:
+  enabled: true
+  className: alb
+  host: api.dev.example.com
+  paths:
+    - /api/v1/orders
+  annotations:
+    alb.ingress.kubernetes.io/group.name: ecommerce
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/healthcheck-port: "8081"
+    alb.ingress.kubernetes.io/healthcheck-path: /actuator/health/readiness
+
+serviceAccount:
+  # EKS Pod Identity links this service account to the IAM role created by the service's Terraform.
+  name: ordermanagement
+
+# Non-secret settings, rendered into a ConfigMap and exposed as environment variables.
+config:
+  KAFKA_BOOTSTRAP_SERVERS: ""
+  OAUTH2_ISSUER_URI: ""
+  OAUTH2_AUDIENCE: ecommerce-api
+  DATABASE_URL: ""
+  DATABASE_POOL_SIZE: "10"
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://otel-collector.observability:4318/v1/traces
+
+# Database credentials, synced from AWS Secrets Manager by External Secrets Operator.
+externalSecret:
+  enabled: true
+  refreshInterval: 1h
+  secretStore: aws-secrets-manager
+  # Secret created by RDS (manage_master_user_password); Terraform outputs its name.
+  remoteKey: ""
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 768Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  minAvailable: 1
+
+serviceMonitor:
+  enabled: true
+  interval: 30s
+
+networkPolicy:
+  enabled: true
+  # Namespaces allowed to call the HTTP port (the ALB targets pods directly from the VPC).
+  ingressFromCidrs:
+    - 10.0.0.0/16
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []

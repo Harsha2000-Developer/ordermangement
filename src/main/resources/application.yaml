@@ -1,19 +1,38 @@
+# Base configuration shared by every environment. Values that differ per environment come from
+# environment variables (Kubernetes ConfigMap and Secret) or from application-<profile>.yaml.
 spring:
   application:
-    name: ordermangement
-  docker:
-    compose:
-      enabled: false
+    name: ordermanagement
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   datasource:
-    url: "${DATABASE_URL:jdbc:h2:file:./data/ordermangement}"
-    username: "${DATABASE_USERNAME:sa}"
+    url: "${DATABASE_URL:jdbc:postgresql://localhost:5432/orders}"
+    username: "${DATABASE_USERNAME:orders}"
     password: "${DATABASE_PASSWORD:}"
+    hikari:
+      maximum-pool-size: ${DATABASE_POOL_SIZE:10}
+      connection-timeout: 5000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
   jackson:
     mapper:
       allow-coercion-of-scalars: false
     deserialization:
       accept-float-as-int: false
       fail-on-trailing-tokens: true
+      fail-on-unknown-properties: true
     datatype:
       enum:
         fail-on-numbers-for-enums: true
@@ -21,15 +40,89 @@ spring:
       constraints:
         read:
           max-document-length: 65536
-  jpa:
-    open-in-view: false
-    hibernate:
-      ddl-auto: update
+  kafka:
+    bootstrap-servers: "${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}"
+    client-id: "${spring.application.name}"
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+    template:
+      observation-enabled: true
+    consumer:
+      group-id: "${spring.application.name}"
+      auto-offset-reset: earliest
+      isolation-level: read_committed
+      max-poll-records: 50
+    listener:
+      ack-mode: record
+      concurrency: ${KAFKA_LISTENER_CONCURRENCY:3}
+      observation-enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: "${OAUTH2_ISSUER_URI:http://localhost:8180/realms/ecommerce}"
+          audiences: "${OAUTH2_AUDIENCE:ecommerce-api}"
+
 server:
-  address: "${SERVER_ADDRESS:127.0.0.1}"
-  port: "${PORT:9006}"
-services:
-  cart: "${CART_SERVICE_URL:http://127.0.0.1:9004}"
-  products: "${PRODUCTS_SERVICE_URL:http://127.0.0.1:9002}"
-  inventory: "${INVENTORY_SERVICE_URL:http://127.0.0.1:9003}"
-  payments: "${PAYMENTS_SERVICE_URL:http://127.0.0.1:9005}"
+  port: ${PORT:9006}
+  shutdown: graceful
+  error:
+    include-stacktrace: never
+    include-message: never
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:9106}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  info:
+    env:
+      enabled: false
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:0.1}
+  # Traces are exported to an OpenTelemetry collector only when
+  # MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT is set (the Helm chart sets it).
+  # Metrics are scraped by Prometheus, so OTLP metric push is off.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  observations:
+    key-values:
+      service: "${spring.application.name}"
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+app:
+  kafka:
+    source: "/ecommerce/ordermanagement"
+    create-topics: false
+    partitions: 3
+    replication-factor: 3
+  outbox:
+    poll-interval: 500ms
+    batch-size: 100
+    send-timeout: 10s
+    retention: 7d
+  consumer:
+    max-retries: 5
+    initial-backoff: 1s
+    max-backoff: 30s
+  checkout:
+    timeout: 2m
+    sweep-interval: 15s
+    sweep-batch-size: 100

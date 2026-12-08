@@ -1,0 +1,12 @@
+target/
+data/
+.git/
+.github/
+.idea/
+.vscode/
+.env
+.env.*
+deploy/
+infra/
+docs/
+*.md

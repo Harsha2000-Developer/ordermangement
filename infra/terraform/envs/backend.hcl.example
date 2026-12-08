@@ -1,0 +1,4 @@
+# Copy to backend.hcl (git-ignored) and fill in. Used by every stack in this folder:
+#   terraform init -backend-config=../backend.hcl
+bucket = "ecommerce-terraform-state-<account-id>"
+region = "us-east-1"

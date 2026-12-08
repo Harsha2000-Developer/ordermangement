@@ -1,0 +1,15 @@
+springProfile: prod
+replicaCount: 3
+ingress:
+  host: api.example.com
+autoscaling:
+  minReplicas: 3
+  maxReplicas: 6
+podDisruptionBudget:
+  minAvailable: 2
+resources:
+  requests:
+    cpu: 500m
+    memory: 768Mi
+  limits:
+    memory: 1Gi
