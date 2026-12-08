@@ -14,7 +14,7 @@ COPY src/ src/
 RUN --mount=type=cache,target=/root/.m2 mvn -B -q package -DskipTests \
  && java -Djarmode=tools -jar target/ordermanagement.jar extract --layers --launcher --destination target/extracted
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 LABEL org.opencontainers.image.title="ordermanagement" \
       org.opencontainers.image.description="Order and checkout service for the ecommerce platform" \
       org.opencontainers.image.source="https://github.com/Harsha2000-Developer/ordermanagement"
