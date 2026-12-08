@@ -6,7 +6,7 @@
 
 # The official Maven image is used instead of ./mvnw: on Linux the wrapper downloads a .tar.gz
 # and checks it against the .zip checksum pinned in maven-wrapper.properties, which fails.
-FROM maven:3.9.12-eclipse-temurin-21 AS build
+FROM maven:3.10.0-eclipse-temurin-27 AS build
 WORKDIR /workspace
 COPY pom.xml ./
 RUN --mount=type=cache,target=/root/.m2 mvn -B -q dependency:go-offline
