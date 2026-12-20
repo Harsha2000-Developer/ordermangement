@@ -17,7 +17,7 @@
 
     <properties>
         <java.version>21</java.version>
-        <springdoc.version>3.2.1</springdoc.version>
+        <springdoc.version>3.3.0</springdoc.version>
         <archunit.version>1.5.1</archunit.version>
         <jacoco.version>0.8.16</jacoco.version>
         <coverage.minimum>0.80</coverage.minimum>
